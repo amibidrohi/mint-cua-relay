@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import stat
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -12,9 +13,11 @@ import jwt
 import pytest
 from starlette.testclient import TestClient
 
-from mint_cua_relay.approval import ApprovalRequest, prompt
+from mint_cua_relay.approval import ApprovalRequest, _windows, prompt
 from mint_cua_relay.audit import AuditLog
-from mint_cua_relay.driver import ALLOWED_TOOLS, CuaExecutor, DriverError, validate_arguments
+from mint_cua_relay.driver import (
+    ALLOWED_TOOLS, CuaExecutor, DriverError, default_driver_socket, validate_arguments,
+)
 from mint_cua_relay.security import AccessJWTVerifier, AuthError, SessionGrants
 from mint_cua_relay.server import create_app
 
@@ -315,6 +318,31 @@ def test_executor_uses_validated_background_args_argv_and_30_second_timeout():
     assert run.call_args.kwargs["check"] is False
 
 
+def test_windows_uses_private_named_pipe_driver_endpoint():
+    with patch("mint_cua_relay.driver.platform.system", return_value="Windows"):
+        assert default_driver_socket() == r"\\.\pipe\cua-driver"
+        assert CuaExecutor().socket == r"\\.\pipe\cua-driver"
+
+
+def test_windows_approval_uses_isolated_helper_stdin_and_timeout():
+    completed = Mock(returncode=0)
+    with patch("mint_cua_relay.approval.subprocess.run", return_value=completed) as run:
+        assert _windows(ApprovalRequest("id$", "session", "click")) is True
+    command = run.call_args.args[0]
+    assert command[-2:] == ["-m", "mint_cua_relay.windows_approval"]
+    assert '"identity": "id?"' in run.call_args.kwargs["input"]
+    assert run.call_args.kwargs["timeout"] == 45
+    assert run.call_args.kwargs["check"] is False
+
+
+def test_windows_approval_fails_closed_on_timeout():
+    with patch(
+        "mint_cua_relay.approval.subprocess.run",
+        side_effect=subprocess.TimeoutExpired("approval", 45),
+    ):
+        assert _windows(ApprovalRequest("id", "session", "click")) is False
+
+
 def test_access_jwt_requires_app_type_and_pinned_common_name():
     verifier = AccessJWTVerifier("https://team.example", "aud", "service-token-id")
     key = Mock(key="public")
@@ -353,7 +381,8 @@ def test_audit_is_metadata_only_mode_0600_and_has_required_events(tmp_path):
     assert {event["event"] for event in events} >= {"approve", "call", "revoke"}
     assert "TOP SECRET" not in raw and token not in raw
     assert not any(key in raw for key in ('"arguments"', '"text"', '"token"', '"screenshot"'))
-    assert stat.S_IMODE(auditor.path.stat().st_mode) == 0o600
+    if os.name != "nt":
+        assert stat.S_IMODE(auditor.path.stat().st_mode) == 0o600
 
 
 def test_audit_failure_fails_closed_before_execution(tmp_path):

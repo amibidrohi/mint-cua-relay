@@ -140,7 +140,7 @@ ARGUMENT_SCHEMAS = {
 SCHEMA = {
     "name": "remote_cua_call",
     "description": (
-        "Call one constrained cua-driver tool on the user's remote Linux desktop. "
+        "Call one constrained cua-driver tool on the user's remote Linux or Windows desktop. "
         "The first call in each Hermes session requires local desktop approval."
     ),
     "parameters": {

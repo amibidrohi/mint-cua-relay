@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mint-cua-relay"
-version = "0.3.1"
-description = "Locally approved Cloudflare Access relay for cua-driver"
+version = "0.4.0"
+description = "Locally approved Cloudflare Access relay for cua-driver on Linux and Windows"
 requires-python = ">=3.11"
 dependencies = [
   "fastapi>=0.115,<1",
