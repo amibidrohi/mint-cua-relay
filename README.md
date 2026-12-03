@@ -203,7 +203,7 @@ revoke, timeout behavior, driver guardrails, service restart, and tunnel loss.
 The uninstaller intentionally preserves relay and cloudflared configuration.
 Revoke/delete the service token and tunnel in Cloudflare separately.
 
-## Windows 10/11 v0.4.0
+## Windows 10/11 v0.4.1
 
 ### Prerequisites
 
@@ -218,11 +218,11 @@ Revoke/delete the service token and tunnel in Cloudflare separately.
 Run the immutable, version-pinned installer from the desktop session:
 
 ```powershell
-irm https://raw.githubusercontent.com/amibidrohi/mint-cua-relay/v0.4.0/install.ps1 | iex
+irm https://raw.githubusercontent.com/amibidrohi/mint-cua-relay/v0.4.1/install.ps1 | iex
 ```
 
 The pinned bootstrap downloads only
-`mint-cua-relay-0.4.0-windows.zip` from the matching GitHub release, checks its
+`mint-cua-relay-0.4.1-windows.zip` from the matching GitHub release, checks its
 hard-coded SHA-256 digest before extraction, rejects rooted/traversing ZIP
 members, and invokes only the exact versioned `windows\install-package.ps1`.
 The release also publishes a checksum and Ed25519 signature for independent
@@ -236,7 +236,10 @@ under `%LOCALAPPDATA%\MintCUARelay\releases`, configuration under
 `%HERMES_HOME%\plugins\mint-cua-remote` (or `%USERPROFILE%\.hermes`), and a
 `mint-cua.cmd` management command under `%LOCALAPPDATA%\MintCUARelay\bin`.
 Those trees have inherited ACLs removed and are granted only to the installing
-user. Existing `relay.env` is preserved on reinstall.
+user. Existing `relay.env` is preserved on reinstall. The installer detects the
+native Windows architecture and rejects 32-bit operating systems or PowerShell
+processes. Existing Cloudflared configuration is accepted only when its path is
+free of reparse points and no unexpected local principal can write it.
 
 Configure `%APPDATA%\MintCUARelay\relay.env`:
 
@@ -283,10 +286,10 @@ assets, then verify the signature before the checksum:
 
 ```powershell
 openssl pkeyutl -verify -pubin -inkey release-public-key.pem -rawin `
-  -in mint-cua-relay-0.4.0-windows.zip.sha256 `
-  -sigfile mint-cua-relay-0.4.0-windows.zip.sha256.sig
-(Get-FileHash .\mint-cua-relay-0.4.0-windows.zip -Algorithm SHA256).Hash.ToLower() `
-  -eq ((Get-Content .\mint-cua-relay-0.4.0-windows.zip.sha256).Split()[0])
+  -in mint-cua-relay-0.4.1-windows.zip.sha256 `
+  -sigfile mint-cua-relay-0.4.1-windows.zip.sha256.sig
+(Get-FileHash .\mint-cua-relay-0.4.1-windows.zip -Algorithm SHA256).Hash.ToLower() `
+  -eq ((Get-Content .\mint-cua-relay-0.4.1-windows.zip.sha256).Split()[0])
 ```
 
 Windows CI runs the Python trust-boundary suite and parses every PowerShell
@@ -294,6 +297,6 @@ script with the Windows PowerShell AST parser. Linux CI runs the same tests,
 shell parsing, deterministic Windows ZIP construction, archive checks, and
 signature/checksum tests.
 
-The v0.4.0 release is intentionally not marked GitHub “latest”; v0.3.1 remains
+The v0.4.1 release is intentionally not marked GitHub “latest”; v0.3.1 remains
 the Linux Mint latest channel and its immutable installer URL above continues
-to select v0.3.1. Windows always uses the exact v0.4.0 asset URL.
+to select v0.3.1. Windows always uses the exact v0.4.1 asset URL.

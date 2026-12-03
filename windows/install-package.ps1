@@ -21,6 +21,17 @@ function Assert-InstallContext {
     if ([Environment]::OSVersion.Version.Major -lt 10 -or $OperatingSystem.ProductType -ne 1) {
         throw 'Windows 10 or Windows 11 client is required.'
     }
+    if (-not [Environment]::Is64BitOperatingSystem -or -not [Environment]::Is64BitProcess) {
+        throw 'A 64-bit Windows 10/11 operating system and 64-bit PowerShell process are required.'
+    }
+    $NativeArchitecture = if ($env:PROCESSOR_ARCHITEW6432) {
+        $env:PROCESSOR_ARCHITEW6432
+    } else {
+        $env:PROCESSOR_ARCHITECTURE
+    }
+    if ($NativeArchitecture -notin @('AMD64', 'ARM64')) {
+        throw "Unsupported Windows architecture: $NativeArchitecture"
+    }
 }
 
 function Assert-NoReparsePath([string]$Path) {
@@ -115,6 +126,39 @@ function Protect-Tree([string]$Path) {
     }
 }
 
+function Assert-PrivateExistingPath([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return }
+    Assert-NoReparsePath $Path
+    $Identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $AllowedWriters = @($Identity.User.Value, 'S-1-5-18', 'S-1-5-32-544')
+    $Acl = Get-Acl -LiteralPath $Path
+    $OwnerSid = $Acl.Owner
+    try {
+        $OwnerSid = (New-Object Security.Principal.NTAccount($Acl.Owner)).Translate(
+            [Security.Principal.SecurityIdentifier]
+        ).Value
+    } catch [Security.Principal.IdentityNotMappedException] {}
+    if ($OwnerSid -notin $AllowedWriters) {
+        throw "Security-sensitive path has an unexpected owner: $Path ($OwnerSid)"
+    }
+    $WriteMask = [Security.AccessControl.FileSystemRights]::Write -bor
+        [Security.AccessControl.FileSystemRights]::Modify -bor
+        [Security.AccessControl.FileSystemRights]::FullControl -bor
+        [Security.AccessControl.FileSystemRights]::Delete -bor
+        [Security.AccessControl.FileSystemRights]::ChangePermissions -bor
+        [Security.AccessControl.FileSystemRights]::TakeOwnership
+    foreach ($Access in $Acl.Access) {
+        if ($Access.AccessControlType -ne [Security.AccessControl.AccessControlType]::Allow -or
+            ($Access.FileSystemRights -band $WriteMask) -eq 0) { continue }
+        $AccessSid = $Access.IdentityReference.Translate(
+            [Security.Principal.SecurityIdentifier]
+        ).Value
+        if ($AccessSid -notin $AllowedWriters) {
+            throw "Security-sensitive path is writable by an unexpected principal: $Path ($AccessSid)"
+        }
+    }
+}
+
 function Register-InteractiveTask(
     [string]$Name,
     [string]$Execute,
@@ -168,11 +212,14 @@ $BinRoot = Join-Path $AppRoot 'bin'
 $HermesRoot = if ($env:HERMES_HOME) { $env:HERMES_HOME } else { Join-Path $HOME '.hermes' }
 $PluginRoot = Join-Path $HermesRoot 'plugins\mint-cua-remote'
 $RelayEnv = Join-Path $ConfigRoot 'relay.env'
-$CloudflaredConfig = Join-Path $HOME '.cloudflared\config.yml'
+$CloudflaredRoot = Join-Path $HOME '.cloudflared'
+$CloudflaredConfig = Join-Path $CloudflaredRoot 'config.yml'
 $CurrentPath = Join-Path $AppRoot 'current.json'
-foreach ($Path in @($AppRoot, $ConfigRoot, $StateRoot, $PluginRoot, $RelayEnv, $CurrentPath)) {
+foreach ($Path in @($AppRoot, $ConfigRoot, $StateRoot, $PluginRoot, $RelayEnv, $CurrentPath, $CloudflaredConfig)) {
     Assert-NoReparsePath $Path
 }
+Assert-PrivateExistingPath $CloudflaredRoot
+Assert-PrivateExistingPath $CloudflaredConfig
 foreach ($Directory in @($AppRoot, $ReleasesRoot, $ConfigRoot, $StateRoot, $BinRoot, $PluginRoot)) {
     [IO.Directory]::CreateDirectory($Directory) | Out-Null
 }

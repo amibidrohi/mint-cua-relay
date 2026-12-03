@@ -1,11 +1,11 @@
 # Mint CUA Relay immutable Windows bootstrap.
 # Run from an interactive Windows 10/11 PowerShell session:
-#   irm https://raw.githubusercontent.com/amibidrohi/mint-cua-relay/v0.4.0/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/amibidrohi/mint-cua-relay/v0.4.1/install.ps1 | iex
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$Version = '0.4.0'
-$ExpectedSha256 = 'd0f3e938ef842849663e5ff3e691bdebb33cee2104de8275df4829eea69940cc'
+$Version = '0.4.1'
+$ExpectedSha256 = 'f77c1ef0eb76020c06f4528751e18cb5886f960f1758abf1ee91b866502b2b5f'
 $Asset = "mint-cua-relay-$Version-windows.zip"
 $Uri = "https://github.com/amibidrohi/mint-cua-relay/releases/download/v$Version/$Asset"
 
@@ -29,6 +29,17 @@ $OperatingSystem = Get-CimInstance Win32_OperatingSystem
 if ([Environment]::OSVersion.Version.Major -lt 10 -or $OperatingSystem.ProductType -ne 1) {
     throw 'Windows 10 or Windows 11 client is required.'
 }
+if (-not [Environment]::Is64BitOperatingSystem -or -not [Environment]::Is64BitProcess) {
+    throw 'A 64-bit Windows 10/11 operating system and 64-bit PowerShell process are required.'
+}
+$NativeArchitecture = if ($env:PROCESSOR_ARCHITEW6432) {
+    $env:PROCESSOR_ARCHITEW6432
+} else {
+    $env:PROCESSOR_ARCHITECTURE
+}
+if ($NativeArchitecture -notin @('AMD64', 'ARM64')) {
+    throw "Unsupported Windows architecture: $NativeArchitecture"
+}
 if ($ExpectedSha256 -notmatch '^[0-9a-f]{64}$') {
     throw 'Installer payload digest is not finalized.'
 }
@@ -49,13 +60,14 @@ try {
     $Zip = [IO.Compression.ZipFile]::OpenRead($ArchivePath)
     try {
         if ($Zip.Entries.Count -eq 0) { throw 'Release archive is empty.' }
-        $Names = New-Object 'System.Collections.Generic.HashSet[string]'
+        $Names = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
         $ExtractRoot = Join-Path $TempRoot 'source'
-        $ExpectedPrefix = [IO.Path]::GetFullPath($ExtractRoot) + [IO.Path]::DirectorySeparatorChar
+        $ExpectedPrefix = [IO.Path]::GetFullPath((Join-Path $ExtractRoot $ExpectedRoot)) + [IO.Path]::DirectorySeparatorChar
         foreach ($Entry in $Zip.Entries) {
-            $Name = $Entry.FullName.Replace('\', '/')
+            $Name = $Entry.FullName.Replace([char]92, [char]47)
             $Parts = $Name.Split('/')
             if ($Name.StartsWith('/') -or $Name -match '^[A-Za-z]:' -or
+                $Name.Contains(':') -or
                 $Parts.Count -eq 0 -or $Parts[0] -cne $ExpectedRoot -or
                 $Parts -contains '' -or $Parts -contains '..' -or $Parts -contains '.' -or
                 -not $Entry.Name -or -not $Names.Add($Name) -or
