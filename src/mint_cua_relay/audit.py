@@ -46,10 +46,15 @@ class AuditLog:
             os.chmod(self.path.parent, 0o700)
             fd = os.open(self.path, os.O_APPEND | os.O_CREAT | os.O_WRONLY, 0o600)
             try:
-                os.fchmod(fd, 0o600)
+                if hasattr(os, "fchmod"):
+                    os.fchmod(fd, 0o600)
                 written = os.write(fd, encoded)
                 if written != len(encoded):
                     raise OSError("short audit write")
                 os.fsync(fd)
             finally:
                 os.close(fd)
+            if not hasattr(os, "fchmod"):
+                # Windows permissions are established by the install tree ACL;
+                # chmod here still clears any accidental read-only state.
+                os.chmod(self.path, 0o600)

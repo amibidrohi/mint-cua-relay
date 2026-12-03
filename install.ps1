@@ -5,7 +5,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $Version = '0.4.0'
-$ExpectedSha256 = '16b653fd9a457dc896bf02c7e049c533849c7a035295b4a0d488a89f78ad631f'
+$ExpectedSha256 = 'd0f3e938ef842849663e5ff3e691bdebb33cee2104de8275df4829eea69940cc'
 $Asset = "mint-cua-relay-$Version-windows.zip"
 $Uri = "https://github.com/amibidrohi/mint-cua-relay/releases/download/v$Version/$Asset"
 

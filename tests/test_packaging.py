@@ -14,16 +14,16 @@ ROOT = Path(__file__).parents[1]
 
 
 def test_release_version_is_unified_at_0_4_0():
-    project = tomllib.loads((ROOT / "pyproject.toml").read_text())
-    package = (ROOT / "src/mint_cua_relay/__init__.py").read_text()
-    manifest = (ROOT / "hermes-plugin/plugin.yaml").read_text()
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    package = (ROOT / "src/mint_cua_relay/__init__.py").read_text(encoding="utf-8")
+    manifest = (ROOT / "hermes-plugin/plugin.yaml").read_text(encoding="utf-8")
     assert project["project"]["version"] == "0.4.0"
     assert '__version__ = "0.4.0"' in package
     assert 'version: "0.4.0"' in manifest
 
 
 def test_bootstrap_verifies_signed_checksum_before_archive_checksum():
-    script = (ROOT / "install.sh").read_text()
+    script = (ROOT / "install.sh").read_text(encoding="utf-8")
     assert "https://api.github.com/repos/amibidrohi/mint-cua-relay/releases/latest" in script
     assert "https://github.com/amibidrohi/mint-cua-relay/releases/download/" in script
     assert "--proto '=https'" in script
@@ -36,7 +36,7 @@ def test_bootstrap_verifies_signed_checksum_before_archive_checksum():
 
 
 def test_bootstrap_validates_tar_members_and_exact_installer_path():
-    script = (ROOT / "install.sh").read_text()
+    script = (ROOT / "install.sh").read_text(encoding="utf-8")
     assert "tar --list" in script
     assert "Unsafe archive member" in script
     assert 'installer="$tmp/source/mint-cua-relay-$version/scripts/install.sh"' in script
@@ -82,7 +82,7 @@ def test_update_refuses_downgrade_without_explicit_opt_in(tmp_path):
 
 
 def test_package_installer_derives_version_and_uses_hashed_lockfile():
-    script = (ROOT / "scripts/install.sh").read_text()
+    script = (ROOT / "scripts/install.sh").read_text(encoding="utf-8")
     assert 'VERSION="$(python3 - "$ROOT/pyproject.toml"' in script
     assert 'VERSION="0.3.1"' not in script
     assert "--require-hashes" in script
@@ -91,7 +91,7 @@ def test_package_installer_derives_version_and_uses_hashed_lockfile():
 
 
 def test_package_installer_activates_last_and_rolls_back_failed_active_service():
-    script = (ROOT / "scripts/install.sh").read_text()
+    script = (ROOT / "scripts/install.sh").read_text(encoding="utf-8")
     switch = script.index('mv -Tf "$APP_HOME/.current.new" "$APP_HOME/current"')
     units = script.index('render_unit "$ROOT/packaging/mint-cua-relay.service.in"')
     plugin = script.index('install -m 644 "$ROOT/hermes-plugin/plugin.yaml"')
@@ -108,14 +108,14 @@ def test_package_installer_activates_last_and_rolls_back_failed_active_service()
 
 
 def test_uninstaller_requires_install_marker_and_rejects_home():
-    script = (ROOT / "scripts/uninstall.sh").read_text()
+    script = (ROOT / "scripts/uninstall.sh").read_text(encoding="utf-8")
     assert '.mint-cua-install-root' in script
     assert 'Refusing unsafe install root' in script
     assert 'realpath' in script
 
 
 def test_release_lock_has_only_exact_versions_hashes_and_build_backend():
-    lock = (ROOT / "requirements.lock").read_text()
+    lock = (ROOT / "requirements.lock").read_text(encoding="utf-8")
     requirements = [line for line in lock.splitlines() if line and not line[0].isspace() and not line.startswith("#")]
     assert requirements
     assert all("==" in line for line in requirements)
@@ -174,7 +174,7 @@ def test_release_builder_emits_archive_checksum_and_optional_signature(tmp_path)
 
 
 def test_release_workflow_is_build_only_read_only_and_commit_pinned():
-    workflow = (ROOT / ".github/workflows/release.yml").read_text()
+    workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
     assert "scripts/build-release.sh" in workflow
     assert "contents: read" in workflow
     assert "contents: write" not in workflow
@@ -187,7 +187,7 @@ def test_release_workflow_is_build_only_read_only_and_commit_pinned():
 
 
 def test_readme_documents_pinned_bootstrap_trust_boundary_and_update():
-    readme = (ROOT / "README.md").read_text()
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "https://raw.githubusercontent.com/amibidrohi/mint-cua-relay/v0.3.1/install.sh" in readme
     assert "/main/install.sh" not in readme
     assert ".sha256.sig" in readme
@@ -199,7 +199,7 @@ def test_readme_documents_pinned_bootstrap_trust_boundary_and_update():
 
 
 def test_windows_bootstrap_is_immutable_versioned_and_digest_pinned():
-    script = (ROOT / "install.ps1").read_text()
+    script = (ROOT / "install.ps1").read_text(encoding="utf-8")
     assert "$Version = '0.4.0'" in script
     assert "releases/download/v$Version/$Asset" in script
     assert "Get-FileHash" in script and "SHA256" in script
@@ -210,7 +210,7 @@ def test_windows_bootstrap_is_immutable_versioned_and_digest_pinned():
 
 
 def test_windows_package_uses_user_paths_private_acl_and_interactive_tasks():
-    installer = (ROOT / "windows/install-package.ps1").read_text()
+    installer = (ROOT / "windows/install-package.ps1").read_text(encoding="utf-8")
     assert "LOCALAPPDATA" in installer and "APPDATA" in installer
     assert "icacls.exe" in installer and "'/reset'" in installer
     assert "-LogonType Interactive" in installer
@@ -226,8 +226,8 @@ def test_windows_package_uses_user_paths_private_acl_and_interactive_tasks():
 
 
 def test_windows_launchers_refuse_session_zero_and_restrict_environment():
-    relay = (ROOT / "windows/start-relay.ps1").read_text()
-    tunnel = (ROOT / "windows/start-cloudflared.ps1").read_text()
+    relay = (ROOT / "windows/start-relay.ps1").read_text(encoding="utf-8")
+    tunnel = (ROOT / "windows/start-cloudflared.ps1").read_text(encoding="utf-8")
     assert "SessionId -eq 0" in relay
     assert "SessionId -eq 0" in tunnel
     assert "$Allowed" in relay and "unknown or duplicate key" in relay
@@ -241,14 +241,14 @@ def test_windows_payload_is_deterministic(tmp_path):
     first = asset.read_bytes()
     subprocess.run([sys.executable, ROOT / "scripts/build-windows-release.py", tmp_path], check=True)
     assert asset.read_bytes() == first
-    bootstrap = (ROOT / "install.ps1").read_text()
+    bootstrap = (ROOT / "install.ps1").read_text(encoding="utf-8")
     expected = re.search(r"\$ExpectedSha256 = '([0-9a-f]{64})'", bootstrap)
     assert expected is not None
     assert hashlib.sha256(first).hexdigest() == expected.group(1)
 
 
 def test_installer_uses_isolated_venv_private_env_and_safe_template_substitution():
-    script = (ROOT / "scripts/install.sh").read_text()
+    script = (ROOT / "scripts/install.sh").read_text(encoding="utf-8")
     assert "--system-site-packages" not in script
     assert '"$HOME/.cache/cua-driver"' in script
     assert 'chmod 600 "$CONFIG_HOME/relay.env"' in script
@@ -265,7 +265,7 @@ def test_units_have_private_umask_and_hardening():
         "mint-cua-cloudflared.service.in",
         "cua-driver-relay.service.in",
     ):
-        text = (ROOT / "packaging" / name).read_text()
+        text = (ROOT / "packaging" / name).read_text(encoding="utf-8")
         assert "UMask=0077" in text
         assert "NoNewPrivileges=true" in text
         assert "ProtectSystem=" in text
@@ -273,8 +273,8 @@ def test_units_have_private_umask_and_hardening():
 
 
 def test_manifest_and_docs_include_pinned_service_token_id_and_x11_spoofing_warning():
-    manifest = (ROOT / "hermes-plugin/plugin.yaml").read_text()
-    readme = (ROOT / "README.md").read_text()
+    manifest = (ROOT / "hermes-plugin/plugin.yaml").read_text(encoding="utf-8")
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "CF_ACCESS_SERVICE_TOKEN_ID" in manifest
     assert "CF_ACCESS_SERVICE_TOKEN_ID" in readme
     assert "same-user" in readme and "spoof" in readme
