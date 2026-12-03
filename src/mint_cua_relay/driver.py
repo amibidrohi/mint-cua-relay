@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import platform
 import re
 import subprocess
 from pathlib import Path
@@ -17,6 +18,13 @@ _TOKEN = re.compile(r"^[A-Za-z0-9_.:-]{1,256}$")
 
 class DriverError(RuntimeError):
     pass
+
+
+def default_driver_socket() -> str:
+    """Return cua-driver's platform-native default endpoint."""
+    if platform.system() == "Windows":
+        return r"\\.\pipe\cua-driver"
+    return str(Path.home() / ".cache/cua-driver/cua-driver.sock")
 
 
 def _unknown(arguments: dict[str, Any], allowed: set[str]) -> None:
@@ -199,7 +207,7 @@ class CuaExecutor:
                  timeout: int = 30) -> None:
         self.binary = binary or os.environ.get("CUA_DRIVER_BIN", "cua-driver")
         self.socket = socket or os.environ.get(
-            "CUA_DRIVER_SOCKET", str(Path.home() / ".cache/cua-driver/cua-driver.sock")
+            "CUA_DRIVER_SOCKET", default_driver_socket()
         )
         self.timeout = min(max(1, timeout), 30)
 

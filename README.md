@@ -1,23 +1,25 @@
 # Mint CUA Relay
 
-A single-owner Linux Mint X11 relay exposing a constrained subset of `cua-driver`
-to a Hermes general plugin through Cloudflare Tunnel and Cloudflare Access. The
-origin binds only to `127.0.0.1`; every HTTP request is authenticated before its
-body is read or a route is resolved.
+A single-owner Windows 10/11 or Linux Mint X11 relay exposing a constrained
+subset of `cua-driver` to a Hermes general plugin through Cloudflare Tunnel and
+Cloudflare Access. The origin binds only to `127.0.0.1`; every HTTP request is
+authenticated before its body is read or a route is resolved.
 
 ## Components and trust boundary
 
-- `cua-driver serve` runs as a hardened systemd user service.
+- `cua-driver serve` runs in the signed-in desktop user's session: a hardened
+  systemd user service on Mint or a least-privilege interactive Scheduled Task
+  on Windows. It never runs as a Windows service or as `SYSTEM` in Session 0.
 - The FastAPI relay validates Access JWTs and invokes `cua-driver call` with an
   argv array, never a shell.
-- GTK 3 or `zenity` asks for local approval and fails closed on GUI errors or
-  after 45 seconds.
+- GTK 3/`zenity` on Mint or an isolated native Windows warning dialog asks for
+  local approval and fails closed on GUI errors or after 45 seconds.
 - A named Cloudflare Tunnel provides outbound-only remote connectivity.
 - The Hermes plugin sends service-token headers, validates a bare HTTPS relay
   origin, refuses redirects, and keeps relay capability tokens in process memory
   below model/tool-result context.
 
-## Install
+## Linux Mint v0.3.1 install (preserved)
 
 Mint dependencies:
 
@@ -200,3 +202,98 @@ revoke, timeout behavior, driver guardrails, service restart, and tunnel loss.
 
 The uninstaller intentionally preserves relay and cloudflared configuration.
 Revoke/delete the service token and tunnel in Cloudflare separately.
+
+## Windows 10/11 v0.4.0
+
+### Prerequisites
+
+- A 64-bit Windows 10/11 desktop login (local console or RDP), not an SSH-only
+  or `SYSTEM` session.
+- Windows PowerShell 5.1 or PowerShell 7+, and Python 3.11 or newer.
+- `cua-driver.exe` and `cloudflared.exe` on the current user's `PATH`. Use the
+  vendors' signed installers and confirm `cua-driver doctor` can see the same
+  interactive desktop before installing this relay.
+- A named Cloudflare Tunnel and Access service-token policy as described above.
+
+Run the immutable, version-pinned installer from the desktop session:
+
+```powershell
+irm https://raw.githubusercontent.com/amibidrohi/mint-cua-relay/v0.4.0/install.ps1 | iex
+```
+
+The pinned bootstrap downloads only
+`mint-cua-relay-0.4.0-windows.zip` from the matching GitHub release, checks its
+hard-coded SHA-256 digest before extraction, rejects rooted/traversing ZIP
+members, and invokes only the exact versioned `windows\install-package.ps1`.
+The release also publishes a checksum and Ed25519 signature for independent
+verification. Inspect or obtain the pinned bootstrap through another trusted
+channel if GitHub plus TLS is not an acceptable root of trust.
+
+The installer is per-user and does not elevate. It installs immutable releases
+under `%LOCALAPPDATA%\MintCUARelay\releases`, configuration under
+`%APPDATA%\MintCUARelay`, audit/log state under
+`%LOCALAPPDATA%\MintCUARelay\state`, the plugin under
+`%HERMES_HOME%\plugins\mint-cua-remote` (or `%USERPROFILE%\.hermes`), and a
+`mint-cua.cmd` management command under `%LOCALAPPDATA%\MintCUARelay\bin`.
+Those trees have inherited ACLs removed and are granted only to the installing
+user. Existing `relay.env` is preserved on reinstall.
+
+Configure `%APPDATA%\MintCUARelay\relay.env`:
+
+```text
+CF_ACCESS_TEAM_DOMAIN=https://TEAM.cloudflareaccess.com
+CF_ACCESS_AUD=ACCESS_APPLICATION_AUD_TAG
+CF_ACCESS_SERVICE_TOKEN_ID=SERVICE_TOKEN_CLIENT_ID
+APPROVAL_TTL_SECONDS=300
+MINT_CUA_AUDIT_LOG=C:\Users\YOU\AppData\Local\MintCUARelay\state\audit.jsonl
+```
+
+Create `%USERPROFILE%\.cloudflared\config.yml` with an ingress to
+`http://127.0.0.1:8765`, then start and inspect the stack:
+
+```powershell
+mint-cua start
+mint-cua status
+hermes plugins enable mint-cua-remote
+hermes plugins validate mint-cua-remote
+hermes plugins doctor mint-cua-remote
+```
+
+The installer registers three SID-scoped `MintCUA-<sid-hash>-*` current-user
+logon tasks with `InteractiveToken` and `LeastPrivilege`. The driver uses a
+random per-install `\\.\pipe\mint-cua-driver-<random>` named pipe retained only
+in the user-private install manifest. Relay and tunnel launchers explicitly
+refuse Session 0. RDP disconnect is supported because the interactive session
+continues to exist; sign-out, the lock screen, the greeter, and controlling a
+different user's desktop are not supported. Stop or restart with
+`mint-cua stop` / `mint-cua restart`.
+
+The native approval dialog defaults to **No** and runs in a separate helper
+process so the relay's 45-second timeout closes the dialog rather than leaving
+stale approval UI behind. As on X11, this is not a secure-attention path:
+same-user malware can imitate UI or manipulate the desktop. The Windows named
+pipe, install ACL, interactive-task identity, Access JWT pinning, in-memory
+capability, global operation lock, and metadata-only audit boundaries do not
+make a compromised signed-in account trustworthy.
+
+### Windows release verification
+
+With OpenSSL available, download the ZIP, `.sha256`, and `.sha256.sig` release
+assets, then verify the signature before the checksum:
+
+```powershell
+openssl pkeyutl -verify -pubin -inkey release-public-key.pem -rawin `
+  -in mint-cua-relay-0.4.0-windows.zip.sha256 `
+  -sigfile mint-cua-relay-0.4.0-windows.zip.sha256.sig
+(Get-FileHash .\mint-cua-relay-0.4.0-windows.zip -Algorithm SHA256).Hash.ToLower() `
+  -eq ((Get-Content .\mint-cua-relay-0.4.0-windows.zip.sha256).Split()[0])
+```
+
+Windows CI runs the Python trust-boundary suite and parses every PowerShell
+script with the Windows PowerShell AST parser. Linux CI runs the same tests,
+shell parsing, deterministic Windows ZIP construction, archive checks, and
+signature/checksum tests.
+
+The v0.4.0 release is intentionally not marked GitHub “latest”; v0.3.1 remains
+the Linux Mint latest channel and its immutable installer URL above continues
+to select v0.3.1. Windows always uses the exact v0.4.0 asset URL.

@@ -23,7 +23,7 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 cat > "$tmp/release-public-key.pem" <<'PUBLIC_KEY'
 -----BEGIN PUBLIC KEY-----
-MCowBQYDK2VwAyEAuc741eWUhMJUTOqXELnR/jvTfmTLKXYtBVFGwVwhPH8=
+MCowBQYDK2VwAyEAoEi5yj23XuXZFAN99auAvRBYKmg/dA8N7aR/jSuu/MQ=
 -----END PUBLIC KEY-----
 PUBLIC_KEY
 "${CURL[@]}" --output "$tmp/$asset" "$base/$asset"

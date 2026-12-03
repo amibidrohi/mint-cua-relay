@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import platform
 import threading
 import time
 from pathlib import Path
@@ -14,7 +15,10 @@ class AuditLog:
     EVENTS = frozenset({"approve", "deny", "call", "revoke", "error"})
 
     def __init__(self, path: str | Path | None = None) -> None:
-        default = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
+        if platform.system() == "Windows":
+            default = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local"))
+        else:
+            default = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
         self.path = Path(path or os.environ.get(
             "MINT_CUA_AUDIT_LOG", default / "mint-cua-relay/audit.jsonl"
         ))

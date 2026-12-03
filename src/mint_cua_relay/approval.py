@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import os
+import json
+import platform
 import re
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass
 
 _SAFE = re.compile(r"[^A-Za-z0-9 ._:@/-]")
@@ -73,9 +76,33 @@ def _gtk(req: ApprovalRequest) -> bool | None:
         dialog.destroy()
 
 
+def _windows(req: ApprovalRequest) -> bool:
+    """Show an isolated native dialog; killing the helper closes it on timeout."""
+    payload = json.dumps({
+        "identity": _clean(req.identity),
+        "session": _clean(req.session),
+        "action": _clean(req.action),
+    })
+    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        result = subprocess.run(
+            [sys.executable, "-m", "mint_cua_relay.windows_approval"],
+            input=payload,
+            text=True,
+            timeout=PROMPT_TIMEOUT_SECONDS,
+            check=False,
+            creationflags=creationflags,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.returncode == 0
+
+
 def prompt(req: ApprovalRequest) -> bool:
     """Prompt locally for at most 45 seconds; every GUI failure denies."""
     try:
+        if platform.system() == "Windows":
+            return _windows(req)
         gtk_result = _gtk(req)
         if gtk_result is not None:
             return bool(gtk_result)
