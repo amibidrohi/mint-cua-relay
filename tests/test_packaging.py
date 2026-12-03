@@ -17,9 +17,9 @@ def test_release_version_is_unified_at_0_4_0():
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     package = (ROOT / "src/mint_cua_relay/__init__.py").read_text(encoding="utf-8")
     manifest = (ROOT / "hermes-plugin/plugin.yaml").read_text(encoding="utf-8")
-    assert project["project"]["version"] == "0.4.0"
-    assert '__version__ = "0.4.0"' in package
-    assert 'version: "0.4.0"' in manifest
+    assert project["project"]["version"] == "0.4.1"
+    assert '__version__ = "0.4.1"' in package
+    assert 'version: "0.4.1"' in manifest
 
 
 def test_bootstrap_verifies_signed_checksum_before_archive_checksum():
@@ -135,12 +135,12 @@ def test_release_builder_emits_archive_checksum_and_optional_signature(tmp_path)
         [ROOT / "scripts/build-release.sh", str(tmp_path)], env=env, text=True,
         capture_output=True, check=True,
     )
-    archive = tmp_path / "mint-cua-relay-0.4.0.tar.gz"
-    windows = tmp_path / "mint-cua-relay-0.4.0-windows.zip"
-    checksum = tmp_path / "mint-cua-relay-0.4.0.tar.gz.sha256"
-    windows_checksum = tmp_path / "mint-cua-relay-0.4.0-windows.zip.sha256"
-    signature = tmp_path / "mint-cua-relay-0.4.0.tar.gz.sha256.sig"
-    windows_signature = tmp_path / "mint-cua-relay-0.4.0-windows.zip.sha256.sig"
+    archive = tmp_path / "mint-cua-relay-0.4.1.tar.gz"
+    windows = tmp_path / "mint-cua-relay-0.4.1-windows.zip"
+    checksum = tmp_path / "mint-cua-relay-0.4.1.tar.gz.sha256"
+    windows_checksum = tmp_path / "mint-cua-relay-0.4.1-windows.zip.sha256"
+    signature = tmp_path / "mint-cua-relay-0.4.1.tar.gz.sha256.sig"
+    windows_signature = tmp_path / "mint-cua-relay-0.4.1-windows.zip.sha256.sig"
     assert all(path.exists() for path in (
         archive, windows, checksum, windows_checksum, signature, windows_signature
     ))
@@ -152,12 +152,12 @@ def test_release_builder_emits_archive_checksum_and_optional_signature(tmp_path)
         ], check=True)
     with tarfile.open(archive) as release:
         names = set(release.getnames())
-    assert "mint-cua-relay-0.4.0/install.sh" in names
-    assert "mint-cua-relay-0.4.0/install.ps1" in names
-    assert "mint-cua-relay-0.4.0/scripts/mint-cua" in names
-    assert "mint-cua-relay-0.4.0/release-public-key.pem" in names
-    assert "mint-cua-relay-0.4.0/requirements.lock" in names
-    assert "mint-cua-relay-0.4.0/windows/install-package.ps1" in names
+    assert "mint-cua-relay-0.4.1/install.sh" in names
+    assert "mint-cua-relay-0.4.1/install.ps1" in names
+    assert "mint-cua-relay-0.4.1/scripts/mint-cua" in names
+    assert "mint-cua-relay-0.4.1/release-public-key.pem" in names
+    assert "mint-cua-relay-0.4.1/requirements.lock" in names
+    assert "mint-cua-relay-0.4.1/windows/install-package.ps1" in names
     assert not any("__pycache__" in name for name in names)
     assert not any(name.endswith(".pyc") for name in names)
     assert not any(".egg-info" in name for name in names)
@@ -166,10 +166,10 @@ def test_release_builder_emits_archive_checksum_and_optional_signature(tmp_path)
 
     with zipfile.ZipFile(windows) as release:
         windows_names = set(release.namelist())
-    assert "mint-cua-relay-0.4.0/VERSION" in windows_names
-    assert "mint-cua-relay-0.4.0/windows/install-package.ps1" in windows_names
-    assert "mint-cua-relay-0.4.0/src/mint_cua_relay/windows_approval.py" in windows_names
-    assert "mint-cua-relay-0.4.0/install.ps1" not in windows_names
+    assert "mint-cua-relay-0.4.1/VERSION" in windows_names
+    assert "mint-cua-relay-0.4.1/windows/install-package.ps1" in windows_names
+    assert "mint-cua-relay-0.4.1/src/mint_cua_relay/windows_approval.py" in windows_names
+    assert "mint-cua-relay-0.4.1/install.ps1" not in windows_names
     assert not any(".egg-info" in name for name in windows_names)
 
 
@@ -195,12 +195,12 @@ def test_readme_documents_pinned_bootstrap_trust_boundary_and_update():
     assert "mint-cua update" in readme
     assert "mint-cua version" in readme
     assert "mint-cua status" in readme
-    assert "https://raw.githubusercontent.com/amibidrohi/mint-cua-relay/v0.4.0/install.ps1" in readme
+    assert "https://raw.githubusercontent.com/amibidrohi/mint-cua-relay/v0.4.1/install.ps1" in readme
 
 
 def test_windows_bootstrap_is_immutable_versioned_and_digest_pinned():
     script = (ROOT / "install.ps1").read_text(encoding="utf-8")
-    assert "$Version = '0.4.0'" in script
+    assert "$Version = '0.4.1'" in script
     assert "releases/download/v$Version/$Asset" in script
     assert "Get-FileHash" in script and "SHA256" in script
     assert "__WINDOWS_ARCHIVE_SHA256__" not in script
@@ -223,6 +223,8 @@ def test_windows_package_uses_user_paths_private_acl_and_interactive_tasks():
     assert "CF_ACCESS_CLIENT_SECRET" not in installer
     assert "SetAccessRuleProtection($true, $false)" in installer
     assert "SessionId -eq 0" in installer and "without administrator elevation" in installer
+    assert "Is64BitOperatingSystem" in installer and "PROCESSOR_ARCHITECTURE" in installer
+    assert "Assert-PrivateExistingPath $CloudflaredConfig" in installer
 
 
 def test_windows_launchers_refuse_session_zero_and_restrict_environment():
@@ -233,11 +235,12 @@ def test_windows_launchers_refuse_session_zero_and_restrict_environment():
     assert "$Allowed" in relay and "unknown or duplicate key" in relay
     assert "CUA_DRIVER_SOCKET" in relay
     assert "ReparsePoint" in tunnel
+    assert "unexpected principal" in tunnel
 
 
 def test_windows_payload_is_deterministic(tmp_path):
     subprocess.run([sys.executable, ROOT / "scripts/build-windows-release.py", tmp_path], check=True)
-    asset = tmp_path / "mint-cua-relay-0.4.0-windows.zip"
+    asset = tmp_path / "mint-cua-relay-0.4.1-windows.zip"
     first = asset.read_bytes()
     subprocess.run([sys.executable, ROOT / "scripts/build-windows-release.py", tmp_path], check=True)
     assert asset.read_bytes() == first
