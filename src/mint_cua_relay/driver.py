@@ -4,7 +4,9 @@ import json
 import os
 import platform
 import re
+import signal
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +16,17 @@ ALLOWED_TOOLS = frozenset({
 })
 ACTION_TOOLS = frozenset({"click", "double_click", "scroll", "type_text", "press_key", "set_value"})
 _TOKEN = re.compile(r"^[A-Za-z0-9_.:-]{1,256}$")
+MAX_DRIVER_OUTPUT_BYTES = 1_000_000
+_DRIVER_ENVIRONMENT_KEYS = frozenset({
+    # Desktop/session connectivity.
+    "APPDATA", "DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "HOME", "LOCALAPPDATA",
+    "LOGNAME", "SESSIONNAME", "USER", "USERNAME", "USERPROFILE", "XAUTHORITY",
+    "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR",
+    "XDG_STATE_HOME",
+    # Executable/runtime discovery and locale.
+    "COMSPEC", "LANG", "LC_ALL", "LC_CTYPE", "PATH", "PATHEXT", "SystemRoot",
+    "TEMP", "TMP", "TMPDIR", "TZ", "WINDIR",
+})
 
 
 class DriverError(RuntimeError):
@@ -210,22 +223,62 @@ class CuaExecutor:
             "CUA_DRIVER_SOCKET", default_driver_socket()
         )
         self.timeout = min(max(1, timeout), 30)
+        # Snapshot only what the driver client needs. In particular, never pass
+        # Cloudflare credentials or relay configuration into the child process.
+        self._environment = {
+            key: value for key, value in os.environ.items()
+            if key in _DRIVER_ENVIRONMENT_KEYS
+        }
+
+    def ready(self) -> bool:
+        try:
+            self.call("health_report", {})
+        except DriverError:
+            return False
+        return True
 
     def call(self, tool: str, arguments: dict[str, Any]) -> Any:
         safe_arguments = validate_arguments(tool, arguments)
         payload = json.dumps(safe_arguments, separators=(",", ":"))
         command = [self.binary, "call", tool, payload, "--socket", self.socket]
-        try:
-            result = subprocess.run(
-                command, capture_output=True, text=True, timeout=self.timeout,
-                check=False, env=os.environ.copy(),
-            )
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            raise DriverError(f"cua-driver unavailable: {exc}") from exc
-        if result.returncode != 0:
-            detail = (result.stderr or result.stdout).strip()[:2000]
-            raise DriverError(f"cua-driver failed ({result.returncode}): {detail}")
-        text = result.stdout.strip()
+        with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
+            try:
+                process = subprocess.Popen(
+                    command, stdout=stdout, stderr=stderr, env=self._environment,
+                    start_new_session=os.name != "nt",
+                )
+            except OSError as exc:
+                raise DriverError(f"cua-driver unavailable: {exc}") from exc
+            try:
+                process.wait(timeout=self.timeout)
+            except subprocess.TimeoutExpired as exc:
+                try:
+                    if os.name == "nt":
+                        process.kill()
+                    else:
+                        os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                process.wait()
+                raise DriverError(
+                    f"cua-driver timed out after {self.timeout} seconds"
+                ) from exc
+
+            stdout_size = stdout.tell()
+            stderr_size = stderr.tell()
+            if max(stdout_size, stderr_size) > MAX_DRIVER_OUTPUT_BYTES:
+                raise DriverError(
+                    f"cua-driver output exceeded {MAX_DRIVER_OUTPUT_BYTES} bytes"
+                )
+            stdout.seek(0)
+            stderr.seek(0)
+            stdout_text = stdout.read().decode("utf-8", "replace")
+            stderr_text = stderr.read().decode("utf-8", "replace")
+
+        if process.returncode != 0:
+            detail = (stderr_text or stdout_text).strip()[:2000]
+            raise DriverError(f"cua-driver failed ({process.returncode}): {detail}")
+        text = stdout_text.strip()
         try:
             return json.loads(text)
         except json.JSONDecodeError:

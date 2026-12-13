@@ -147,7 +147,9 @@ def create_app(
 
     @app.get("/v1/health")
     def health():
-        return {"ok": True}
+        if not driver.ready():
+            raise HTTPException(status_code=503, detail="cua-driver unavailable")
+        return {"ok": True, "driver_ready": True}
 
     @app.get("/v1/tools")
     def tools():
