@@ -114,6 +114,34 @@ restore_shared_files() {
   restore_one "$HERMES_ROOT/plugins/mint-cua-remote" plugin
   systemctl --user daemon-reload
 }
+transaction_committed=0
+current_activated=0
+transaction_cleanup() {
+  status=$?
+  trap - EXIT
+  set +e
+  if [[ "$status" -ne 0 && "$transaction_committed" -eq 0 ]]; then
+    echo "Installation failed; restoring the previous installation" >&2
+    if [[ "$current_activated" -eq 1 ]]; then
+      if [[ -n "$previous_target" && -d "$previous_target" ]]; then
+        rm -f "$APP_HOME/.current.rollback"
+        ln -s "$previous_target" "$APP_HOME/.current.rollback"
+        mv -Tf "$APP_HOME/.current.rollback" "$APP_HOME/current"
+      else
+        rm -f "$APP_HOME/current"
+      fi
+    fi
+    restore_shared_files || echo "Failed to restore one or more shared files" >&2
+    if [[ "$was_active" -eq 1 && -n "$previous_target" && -d "$previous_target" ]]; then
+      systemctl --user restart mint-cua-relay.service || \
+        echo "Failed to restart the previous relay service" >&2
+    fi
+  fi
+  rm -rf -- "${staging:-}" "$APP_HOME/.current.new" "$APP_HOME/.current.rollback" \
+    "$shared_backup"
+  exit "$status"
+}
+trap transaction_cleanup EXIT
 was_active=0
 if systemctl --user is-active --quiet mint-cua-relay.service; then
   was_active=1
@@ -121,7 +149,6 @@ fi
 
 if [[ ! -d "$RELEASE_HOME" ]]; then
   staging="$RELEASES_HOME/.install-$VERSION-$$"
-  trap 'rm -rf "${staging:-}" "$APP_HOME/.current.new" "$APP_HOME/.current.rollback"' EXIT
   python3 -m venv "$staging/venv"
   "$staging/venv/bin/python" -m pip install --disable-pip-version-check \
     --require-hashes --only-binary=:all: -r "$ROOT/requirements.lock"
@@ -160,6 +187,7 @@ systemctl --user daemon-reload
 rm -f "$APP_HOME/.current.new"
 ln -s "$RELEASE_HOME" "$APP_HOME/.current.new"
 mv -Tf "$APP_HOME/.current.new" "$APP_HOME/current"
+current_activated=1
 if [[ "$was_active" -eq 1 ]]; then
   activation_failed=0
   systemctl --user restart mint-cua-relay.service || activation_failed=1
@@ -183,10 +211,11 @@ if [[ "$was_active" -eq 1 ]]; then
       rm -f "$APP_HOME/current"
       restore_shared_files
     fi
+    transaction_committed=1
     exit 1
   fi
 fi
-rm -rf -- "$shared_backup"
+transaction_committed=1
 cat <<EOF
 Installed Mint CUA Relay $VERSION.
 Management command: $BIN_HOME/mint-cua

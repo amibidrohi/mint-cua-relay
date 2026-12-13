@@ -7,7 +7,7 @@ Requires=mint-cua-relay.service
 [Service]
 Type=simple
 ExecStart=__CLOUDFLARED__ --no-autoupdate tunnel --config %h/.config/cloudflared/config.yml run
-Restart=on-failure
+Restart=always
 RestartSec=5
 UMask=0077
 NoNewPrivileges=true

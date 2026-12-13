@@ -43,6 +43,9 @@ class Executor:
             assert self.release.wait(2)
         return {"tool": tool, "arguments": arguments}
 
+    def ready(self):
+        return True
+
 
 def client(tmp_path: Path, approver=lambda request: True, executor=None, auditor=None):
     executor = executor or Executor()
@@ -72,6 +75,29 @@ def test_every_route_requires_access_assertion_before_body(tmp_path):
     assert test_client.get("/v1/tools").status_code == 401
     response = test_client.post("/v1/call", content=b"{" * 400_000)
     assert response.status_code == 401
+
+
+def test_health_fails_closed_when_driver_is_not_ready(tmp_path):
+    executor = Executor()
+    executor.ready = Mock(return_value=False)
+    test_client, _, _ = client(tmp_path, executor=executor)
+
+    response = test_client.get("/v1/health", headers=headers())
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "cua-driver unavailable"}
+
+
+def test_health_reports_driver_readiness(tmp_path):
+    executor = Executor()
+    executor.ready = Mock(return_value=True)
+    test_client, _, _ = client(tmp_path, executor=executor)
+
+    response = test_client.get("/v1/health", headers=headers())
+
+    assert response.status_code == 200
+    assert response.json() == {"ok": True, "driver_ready": True}
+    executor.ready.assert_called_once_with()
 
 
 def test_actual_streamed_body_limit_without_content_length(tmp_path):
@@ -309,13 +335,71 @@ def test_session_grants_expire_and_do_not_store_raw_capability():
 
 
 def test_executor_uses_validated_background_args_argv_and_30_second_timeout():
-    completed = Mock(returncode=0, stdout='{"ok":true}\n', stderr="")
-    with patch("subprocess.run", return_value=completed) as run:
+    process = Mock(returncode=0)
+    process.wait.return_value = 0
+
+    def launch(*args, **kwargs):
+        kwargs["stdout"].write(b'{"ok":true}\n')
+        return process
+
+    with patch("subprocess.Popen", side_effect=launch) as popen:
         result = CuaExecutor(binary="/driver", socket="/sock").call("list_apps", {})
     assert result == {"ok": True}
-    assert run.call_args.args[0] == ["/driver", "call", "list_apps", "{}", "--socket", "/sock"]
-    assert run.call_args.kwargs["timeout"] == 30
-    assert run.call_args.kwargs["check"] is False
+    assert popen.call_args.args[0] == ["/driver", "call", "list_apps", "{}", "--socket", "/sock"]
+    process.wait.assert_called_once_with(timeout=30)
+
+
+def test_executor_passes_only_required_desktop_environment_to_driver():
+    process = Mock(returncode=0)
+    process.wait.return_value = 0
+    relay_env = {
+        "PATH": "/bin",
+        "HOME": "/home/user",
+        "DISPLAY": ":0",
+        "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1/bus",
+        "CF_ACCESS_CLIENT_SECRET": "must-not-leak",
+        "CF_ACCESS_TEAM_DOMAIN": "must-not-leak",
+        "MINT_CUA_AUDIT_LOG": "must-not-leak",
+    }
+    with patch.dict(os.environ, relay_env, clear=True), patch(
+        "subprocess.Popen", return_value=process
+    ) as popen:
+        executor = CuaExecutor(binary="/driver", socket="/sock")
+        executor.call("list_apps", {})
+        executor.call("list_apps", {})
+
+    child_env = popen.call_args.kwargs["env"]
+    assert child_env == {
+        "PATH": "/bin",
+        "HOME": "/home/user",
+        "DISPLAY": ":0",
+        "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1/bus",
+    }
+    assert popen.call_args_list[0].kwargs["env"] is popen.call_args_list[1].kwargs["env"]
+
+
+def test_executor_rejects_oversized_driver_output_without_loading_it_all():
+    process = Mock(returncode=0)
+    process.wait.return_value = 0
+
+    def launch(*args, **kwargs):
+        kwargs["stdout"].write(b"x" * 1_000_001)
+        return process
+
+    with patch("subprocess.Popen", side_effect=launch):
+        with pytest.raises(DriverError, match="output exceeded"):
+            CuaExecutor(binary="/driver", socket="/sock", timeout=2).call("list_apps", {})
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX process-group behavior")
+def test_executor_kills_the_process_group_on_timeout():
+    process = Mock(pid=4321, returncode=None)
+    process.wait.side_effect = [subprocess.TimeoutExpired("driver", 1), 0]
+    with patch("subprocess.Popen", return_value=process), patch("os.killpg") as killpg:
+        with pytest.raises(DriverError, match="timed out"):
+            CuaExecutor(binary="/driver", socket="/sock", timeout=1).call("list_apps", {})
+
+    killpg.assert_called_once_with(4321, 9)
 
 
 def test_windows_uses_private_named_pipe_driver_endpoint():

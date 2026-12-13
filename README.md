@@ -65,7 +65,9 @@ mint-cua status
 explicitly requested with `--allow-downgrade`. Updates use `flock` to prevent
 concurrent runs, verify the release checksum, build the new release completely,
 and atomically switch `current`. Active relay service instances are restarted
-after a successful switch. If `~/.local/bin` is not already on `PATH`, add it
+after a successful switch. A failure before or during activation restores the
+previous launcher, plugin, units, release symlink, and active relay. If
+`~/.local/bin` is not already on `PATH`, add it
 to your shell configuration.
 
 Configure the generated `${XDG_CONFIG_HOME:-~/.config}/mint-cua-relay/relay.env`:
@@ -138,6 +140,10 @@ systemctl --user restart mint-cua-relay
   prompt floods through the relay and ensures revoke cannot return while an
   earlier relay action can still commit. Prompt is capped at 45 seconds, driver
   execution at 30 seconds, and plugin HTTP timeout is 80 seconds.
+- The authenticated health endpoint checks the driver rather than only the relay
+  process. Driver calls inherit only desktop/runtime environment variables,
+  discard output above 1 MB, and kill the whole POSIX call process group on
+  timeout. The three Linux services restart after both failures and clean exits.
 - Allowed tools are only `health_report`, `list_apps`, `list_windows`,
   `get_window_state`, `click`, `double_click`, `scroll`, `type_text`,
   `press_key`, and `set_value`. Both plugin schemas and relay validation reject

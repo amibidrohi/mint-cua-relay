@@ -1,5 +1,4 @@
 from pathlib import Path
-import hashlib
 import os
 import re
 import subprocess
@@ -105,6 +104,77 @@ def test_package_installer_activates_last_and_rolls_back_failed_active_service()
     assert 'mv -Tf "$APP_HOME/.current.rollback" "$APP_HOME/current"' in script
     assert "restore_shared_files" in script
     assert "Rollback failed: previous service is not active" in script
+
+
+def test_package_installer_rolls_back_shared_files_on_pre_activation_failure():
+    script = (ROOT / "scripts/install.sh").read_text(encoding="utf-8")
+    assert "transaction_committed=0" in script
+    assert "transaction_cleanup" in script
+    assert "trap transaction_cleanup EXIT" in script
+    cleanup = script[script.index("transaction_cleanup"):script.index("trap transaction_cleanup EXIT")]
+    assert "restore_shared_files" in cleanup
+    assert "previous_target" in cleanup
+    assert 'rm -f "$APP_HOME/current"' in cleanup
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Linux installer fault injection")
+def test_package_installer_fault_restores_previous_shared_files(tmp_path):
+    home = tmp_path / "home"
+    install_root = tmp_path / "app"
+    old_release = install_root / "releases" / "0.4.0"
+    new_release = install_root / "releases" / "0.4.1"
+    config = tmp_path / "config"
+    state = tmp_path / "state"
+    bin_home = tmp_path / "bin"
+    hermes = tmp_path / "hermes"
+    fake_bin = tmp_path / "fake-bin"
+    units = config / "systemd" / "user"
+    plugin = hermes / "plugins" / "mint-cua-remote"
+    for directory in (home, old_release, new_release, state, bin_home, fake_bin, units, plugin):
+        directory.mkdir(parents=True, exist_ok=True)
+    (old_release / "VERSION").write_text("0.4.0\n")
+    (new_release / "VERSION").write_text("0.4.1\n")
+    (install_root / "current").symlink_to(old_release)
+
+    previous = {
+        bin_home / "mint-cua": "old command\n",
+        units / "mint-cua-relay.service": "old relay unit\n",
+        units / "mint-cua-cloudflared.service": "old tunnel unit\n",
+        units / "cua-driver-relay.service": "old driver unit\n",
+        plugin / "plugin.yaml": "old plugin\n",
+    }
+    for path, content in previous.items():
+        path.write_text(content)
+
+    for name in ("cua-driver", "cloudflared"):
+        executable = fake_bin / name
+        executable.write_text("#!/bin/sh\nexit 0\n")
+        executable.chmod(0o755)
+    systemctl = fake_bin / "systemctl"
+    systemctl.write_text("#!/bin/sh\nexit 1\n")
+    systemctl.chmod(0o755)
+
+    result = subprocess.run(
+        [ROOT / "scripts/install.sh"],
+        env=os.environ | {
+            "HOME": str(home),
+            "PATH": f"{fake_bin}:{os.environ['PATH']}",
+            "MINT_CUA_INSTALL_ROOT": str(install_root),
+            "XDG_CONFIG_HOME": str(config),
+            "XDG_STATE_HOME": str(state),
+            "XDG_BIN_HOME": str(bin_home),
+            "HERMES_HOME": str(hermes),
+            "CUA_DRIVER_BIN": str(fake_bin / "cua-driver"),
+            "CLOUDFLARED_BIN": str(fake_bin / "cloudflared"),
+        },
+        text=True, capture_output=True,
+    )
+
+    assert result.returncode != 0
+    assert "restoring the previous installation" in result.stderr
+    assert (install_root / "current").resolve() == old_release.resolve()
+    for path, content in previous.items():
+        assert path.read_text() == content
 
 
 def test_uninstaller_requires_install_marker_and_rejects_home():
@@ -238,7 +308,7 @@ def test_windows_launchers_refuse_session_zero_and_restrict_environment():
     assert "unexpected principal" in tunnel
 
 
-def test_windows_payload_is_deterministic(tmp_path):
+def test_windows_payload_is_deterministic_and_bootstrap_stays_release_pinned(tmp_path):
     subprocess.run([sys.executable, ROOT / "scripts/build-windows-release.py", tmp_path], check=True)
     asset = tmp_path / "mint-cua-relay-0.4.1-windows.zip"
     first = asset.read_bytes()
@@ -247,7 +317,9 @@ def test_windows_payload_is_deterministic(tmp_path):
     bootstrap = (ROOT / "install.ps1").read_text(encoding="utf-8")
     expected = re.search(r"\$ExpectedSha256 = '([0-9a-f]{64})'", bootstrap)
     assert expected is not None
-    assert hashlib.sha256(first).hexdigest() == expected.group(1)
+    # Unreleased source changes must not rewrite the immutable v0.4.1 bootstrap
+    # to point at a digest that does not exist in that published GitHub release.
+    assert expected.group(1) == "f77c1ef0eb76020c06f4528751e18cb5886f960f1758abf1ee91b866502b2b5f"
 
 
 def test_installer_uses_isolated_venv_private_env_and_safe_template_substitution():
@@ -273,6 +345,7 @@ def test_units_have_private_umask_and_hardening():
         assert "NoNewPrivileges=true" in text
         assert "ProtectSystem=" in text
         assert "ProtectHome=" in text
+        assert "Restart=always" in text
 
 
 def test_manifest_and_docs_include_pinned_service_token_id_and_x11_spoofing_warning():
