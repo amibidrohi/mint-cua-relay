@@ -378,13 +378,17 @@ def test_executor_passes_only_required_desktop_environment_to_driver():
     assert popen.call_args_list[0].kwargs["env"] is popen.call_args_list[1].kwargs["env"]
 
 
-def test_executor_rejects_oversized_driver_output_without_loading_it_all(tmp_path):
-    driver = tmp_path / "driver"
-    driver.write_text("#!/bin/sh\npython3 -c 'print(\"x\" * 1000001)'\n")
-    driver.chmod(0o755)
+def test_executor_rejects_oversized_driver_output_without_loading_it_all():
+    process = Mock(returncode=0)
+    process.wait.return_value = 0
 
-    with pytest.raises(DriverError, match="output exceeded"):
-        CuaExecutor(binary=str(driver), socket="/sock", timeout=2).call("list_apps", {})
+    def launch(*args, **kwargs):
+        kwargs["stdout"].write(b"x" * 1_000_001)
+        return process
+
+    with patch("subprocess.Popen", side_effect=launch):
+        with pytest.raises(DriverError, match="output exceeded"):
+            CuaExecutor(binary="/driver", socket="/sock", timeout=2).call("list_apps", {})
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX process-group behavior")
